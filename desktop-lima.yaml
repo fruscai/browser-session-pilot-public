@@ -1,0 +1,24 @@
+base:
+  - template:ubuntu-24.04
+vmType: vz
+cpus: 2
+memory: 2GiB
+disk: 8GiB
+mounts: []
+containerd:
+  system: false
+  user: false
+networkOpts:
+  hostLoopback: false
+portForwards:
+  - guestPortRange: [1, 65535]
+    proto: any
+    ignore: true
+provision:
+  - mode: system
+    script: |
+      #!/bin/sh
+      set -eu
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update
+      apt-get install -y --no-install-recommends xvfb xauth x11-utils xfonts-base openbox xterm xdotool

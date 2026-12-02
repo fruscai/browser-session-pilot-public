@@ -1,0 +1,8 @@
+node_modules/
+.npm-cache/
+
+.desktop-runtime/
+
+# Private run evidence and logs
+/evidence/
+/gui-status.jsonl

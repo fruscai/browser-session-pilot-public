@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fusion Workspaces</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#111722;color:#ecf0f8}
+body{max-width:1050px;margin:3rem auto;padding:0 1.25rem}
+h1{margin:.25rem 0} header p{color:#c3cce0;max-width:64ch}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:1rem}
+article{background:#192332;border:1px solid #34435b;padding:1.25rem;border-radius:14px}
+h2{margin-top:0} .display img{max-width:100%;height:auto} .display{background:#101720;border:1px solid #45516a;border-radius:8px;padding:2rem 1rem;text-align:center;color:#cad3e7}
+dt{margin-top:1rem;color:#c3cce0}dd{margin:0.25rem 0;overflow-wrap:anywhere}
+button{font:inherit;border:1px solid #586881;border-radius:6px;padding:.45rem .8rem;margin:.25rem .35rem .25rem 0}
+output{display:block;color:#ffd698;min-height:3rem;margin-top:.75rem}
+</style>
+<header><h1>Fusion Workspaces</h1>
+<p id="source" aria-live="polite">Checking inventory. Launch and Resume are blocked.</p>
+<button id="refresh-fusion-power" type="button" hidden>Refresh Fusion status</button>
+<p id="controller-activity" role="status" hidden></p></header>
+<section id="fusion-host-preflight" aria-labelledby="fusion-host-title" hidden>
+<h2 id="fusion-host-title">Fusion host preflight</h2>
+<p id="fusion-host-versions"></p>
+<p id="fusion-host-support" aria-live="polite"></p>
+</section>
+<main id="workspaces"></main>
+<section aria-labelledby="acceptance-title">
+<h2 id="acceptance-title">Owner acceptance</h2>
+<p id="acceptance-summary" aria-live="polite">Live acceptance unverified.</p>
+<ul id="acceptance-gaps"></ul>
+</section>
+<template id="workspace">
+<article>
+<h2></h2>
+<div class="display">
+<p data-frame-status>Display unavailable</p>
+<img data-frame hidden alt="">
+</div>
+<dl>
+<dt>Display readiness</dt><dd data-field="display"></dd>
+<dt>Codex pairing</dt><dd data-field="pairing"></dd>
+<dt>Cursor authority</dt><dd data-field="cursor"></dd>
+<dt>Launch / resume status</dt><dd data-field="lifecycle"></dd>
+<dt>Mode</dt><dd data-field="mode"></dd>
+<dt>Saved receipt</dt><dd data-field="receipt"></dd>
+</dl>
+<button type="button" data-action="Launch">Launch</button>
+<button type="button" data-action="Resume">Resume</button>
+<output aria-live="polite">Waiting for an approved Fusion guest.</output>
+</article>
+</template>
+<script>
+const fixtures = [
+  {name:"Alpha", pairing:"fixture-session-a → fixture-desktop-a",
+    mode:"API readback after GUI save", receipt:"Amber records remain in the quiet archive.",
+    blocker:"VMware Fusion runtime unavailable in this fixture."},
+  {name:"Beta", pairing:"fixture-session-b → fixture-desktop-b",
+    mode:"API readback after GUI save", receipt:"Indigo lanterns illuminate the winter gallery.",
+    blocker:"No approved guest is assigned in this fixture."}
+];
+function blockedAction(action, fixture) {
+  return fixture.name + " " + action + " blocked. " + fixture.blocker;
+}
+const target = document.getElementById("workspaces");
+const template = document.getElementById("workspace");
+const source = document.getElementById("source");
+const refreshPower = document.getElementById("refresh-fusion-power");
+function render(rows, message, workspace = null) {
+  if (workspace === null) target.replaceChildren();
+  source.textContent = message;
+  for (const fixture of rows) {
+    const card = template.content.cloneNode(true);
+    card.querySelector("h2").textContent = fixture.name;
+    for (const field of ["display", "pairing", "cursor", "lifecycle", "mode", "receipt"]) {
+      card.querySelector('[data-field="' + field + '"]').textContent = fixture[field] ?? "Unverified";
+    }
+    if (fixture.providerReadUntil) {
+      const pairing = card.querySelector('[data-field="pairing"]');
+      pairing.textContent = "Recent paired Codex read verified";
+      setTimeout(() => {
+        pairing.textContent = fixture.pairing;
+      }, Math.max(0, fixture.providerReadUntil - Date.now()));
+    }
+    if (fixture.apiAttempt) {
+      const mode = card.querySelector('[data-field="mode"]');
+      mode.textContent = fixture.apiAttempt.label;
+      setTimeout(() => {
+        mode.textContent = fixture.mode;
+      }, Math.max(0, fixture.apiAttempt.expires_at_ms - Date.now()));
+    }
+    const preview = card.querySelector("[data-frame]");
+    const frameStatus = card.querySelector("[data-frame-status]");
+    if (fixture.frame) {
+      const label = fixture.frame.provenance === "owned_fixture_preview"
+        ? "Owned guest fixture preview" : "Offline fixture frame";
+      preview.src = "data:image/png;base64," + fixture.frame.png_base64;
+      preview.alt = fixture.name + " " + label;
+      preview.hidden = false;
+      frameStatus.textContent = label;
+      setTimeout(() => {
+        preview.hidden = true;
+        preview.removeAttribute("src");
+        frameStatus.textContent = "Fixture frame stale";
+      }, Math.max(0, (fixture.frame.expires_at_ms ?? fixture.frame.observed_at_ms + 5000) - Date.now()));
+    } else {
+      frameStatus.textContent = "Display unavailable";
+    }
+    const status = card.querySelector("output");
+    for (const button of card.querySelectorAll("button")) {
+      if (fixture.readOnly) button.disabled = true;
+      button.addEventListener("click", () => {
+        if (fixture.actionWorkspace) {
+          void runFixtureAction(button, status, fixture.actionWorkspace);
+        } else {
+          status.textContent = blockedAction(button.dataset.action, fixture);
+        }
+      });
+    }
+    if (workspace === null) {
+      target.append(card);
+    } else {
+      const previous = target.querySelector(`article[data-workspace="${workspace}"]`);
+      card.querySelector("article").dataset.workspace = workspace;
+      if (previous) previous.replaceWith(card);
+      else if (workspace === "alpha") target.prepend(card);
+      else target.append(card);
+    }
+  }
+}
+async function runFixtureAction(button, status, workspace) {
+  button.disabled = true;
+  status.textContent = "Waiting for fixture readback.";
+  try {
+    const response = await fetch("/fixture-lifecycle", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({workspace, operation:button.dataset.action.toLowerCase()}),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) throw new Error("Fixture action unavailable");
+    const result = await response.json();
+    status.textContent = result.provenance === "offline_fixture" && result.state === "verified"
+      ? "Fixture operation verified by independent readback."
+      : "Fixture operation blocked or unconfirmed.";
+  } catch {
+    status.textContent = "Fixture operation unavailable.";
+  } finally {
+    button.disabled = false;
+  }
+}
+function describeInputTiming(report) {
+  let description = "";
+  const observed = report?.controller_observed_overlap_us;
+  if (observed) {
+    description += " Input observed on both guests using the controller clock.";
+    for (const [kind, label] of [["pointer", "pointer"], ["keyboard", "keyboard"]]) {
+      const lower = observed[kind];
+      description += Number.isSafeInteger(lower) && lower > 0
+        ? " Controller-observed " + label + " overlap at least " + (lower / 1000).toFixed(3) + " ms."
+        : " Controller-observed " + label + " overlap unconfirmed.";
+    }
+  }
+  const overlap = report?.browser_component?.overlap_lower_bound_us;
+  if (report?.provenance === "paired_browser_input_review") {
+    for (const [kind, label] of [["pointer", "Pointer"], ["keyboard", "Key"]]) {
+      const lower = overlap?.[kind];
+      description += Number.isSafeInteger(lower) && lower > 0
+        ? " " + label + " overlap at least " + (lower / 1000).toFixed(3) + " ms."
+        : " " + label + " overlap unconfirmed.";
+    }
+    const order = report.browser_component?.workflow_order_verified;
+    if (order?.alpha === true && order?.beta === true) {
+      description += " API no-write, guest input and saved readback order verified for both workspaces.";
+    }
+    const observations = report.browser_component?.clock_observations;
+    if (observations?.alpha?.sample_count === 4 && observations?.beta?.sample_count === 4) {
+      description += " Four clock samples per workspace checked against the supplied allowances.";
+    }
+  }
+  if (report?.provenance === "mixed_browser_component"
+      && report.browser_component?.both_held_inputs_overlap === true
+      && Number.isSafeInteger(overlap?.pointer) && overlap.pointer > 0
+      && Number.isSafeInteger(overlap?.keyboard) && overlap.keyboard > 0) {
+    description += " Pointer overlap at least " + (overlap.pointer / 1000).toFixed(3)
+      + " ms. Key overlap at least " + (overlap.keyboard / 1000).toFixed(3) + " ms.";
+  }
+  const owner = report?.host_controller_review;
+  if (owner?.state === "reviewed") {
+    for (const kind of ["pointer", "keyboard"]) {
+      const lower = owner.overlap_lower_bound_us?.[kind];
+      description += " Owner pointer with both guest " + kind + " holds "
+        + (Number.isSafeInteger(lower) && lower > 0 ? "overlapped by at least " + (lower / 1000).toFixed(3) + " ms." : "unconfirmed.");
+    }
+  } else if (owner) {
+    description += " Owner pointer overlap on the controller clock unconfirmed.";
+  }
+  const host = report?.host_pointer_review;
+  if (host?.state === "reviewed") {
+    description += " Saved host browser pointer check.";
+    for (const [kind, label] of [["pointer", "pointer"], ["keyboard", "keyboard"]]) {
+      const lower = host.overlap_lower_bound_us?.[kind];
+      description += " Host pointer with both workspace " + label + " holds "
+        + (Number.isSafeInteger(lower) && lower > 0 ? "overlapped by at least " + (lower / 1000).toFixed(3) + " ms." : "unconfirmed.");
+    }
+  } else if (host) {
+    description += " Host browser pointer comparison unconfirmed.";
+  }
+  return description;
+}
+function renderReadiness(report) {
+  const summary = document.getElementById("acceptance-summary");
+  const gaps = document.getElementById("acceptance-gaps");
+  const labels = {
+    fixture: "Fixture receipts only.",
+    mixed_browser_component: "Chromium component review.",
+    paired_browser_input_capture: report?.controller_observed_overlap_us
+      ? "Saved controller input observations." : "Paired browser input records saved. Clock review pending.",
+    paired_browser_input_review: "Saved paired browser clock review.",
+    runtime_receipts_unverified: "Runtime-shaped receipts. Original evidence review pending.",
+    unavailable: "Persisted receipt unavailable.",
+  };
+  summary.textContent = "Live acceptance unverified. "
+    + (Object.hasOwn(labels, report?.provenance) ? labels[report.provenance] : labels.unavailable)
+    + (report?.checks_passed === true ? " Bundle consistency checks passed." : "");
+  summary.textContent += describeInputTiming(report);
+  const receiptGaps = report?.failures?.length ? report.failures
+    : ["Capture or independently verify the original two-guest and Mac foreground receipts."];
+  gaps.replaceChildren();
+  for (const reason of [
+    "Confirm a Fusion build supported on this Mac.",
+    "Verify write/readback in the dedicated CC Data folder.",
+    ...receiptGaps,
+  ]) {
+    const item = document.createElement("li");
+    item.textContent = reason;
+    gaps.append(item);
+  }
+}
+function renderStatus(status, workspace = null) {
+  const hostPanel = document.getElementById("fusion-host-preflight");
+  const host = status?.source === "fusion_staging" ? status.host_preflight : null;
+  if (hostPanel) hostPanel.hidden = !host;
+  if (host && hostPanel) {
+    const mac = host.macos ? ["macOS", host.macos, host.macos_build].filter(Boolean).join(" ")
+      : "macOS version unavailable";
+    const fusion = host.fusion ? ["Fusion", host.fusion, host.fusion_build].filter(Boolean).join(" ")
+      : "Fusion version unavailable";
+    document.getElementById("fusion-host-versions").textContent =
+      ["At dashboard startup", mac, fusion, host.architecture].filter(Boolean).join(" · ");
+    const support = {
+      incompatible_platform: "Incompatible host platform. VMware Fusion requires macOS.",
+      documented_family: "Broadcom lists this macOS and Fusion version family. Verify the exact builds and guest hardware before boot.",
+      unverified: "Broadcom support for the observed host and Fusion builds is unverified.",
+    };
+    document.getElementById("fusion-host-support").textContent = support[host.support] ?? support.unverified;
+  }
+  const powerCheck = status?.fusion_vmcli_power_after_refresh ?? status?.fusion_vmcli_power_at_startup;
+  const showPowerRefresh = status?.source === "fusion_staging" && Boolean(powerCheck);
+  if (refreshPower) refreshPower.hidden = !showPowerRefresh;
+  renderReadiness(status?.readiness);
+  if (status?.source === "fusion_staging") {
+    const labels = {
+      unconfigured: "No configuration selected",
+      staged: "Selected configuration found in its own bundle",
+      missing: "Selected configuration missing",
+      aliased: "Both lanes select the same bundle",
+      invalid_path: "Selected configuration is outside its own approved bundle or is aliased",
+      unreadable: "Selected configuration could not be read",
+      storage_unavailable: "Dedicated storage folder unavailable",
+    };
+    const networkLabels = {
+      host_only_declared: "Host-only networking declared",
+      other_network_declared: "NAT or bridged adapter declared. Review before boot",
+      unconfirmed: "Check the adapter settings in Fusion",
+    };
+    const shareLabels = {
+      share_enabled_declared: "Shared folder declared enabled. Review before boot",
+      share_needs_review: "Shared folder requires review",
+      no_enabled_share_declared: "No enabled shared folder declared",
+      unconfirmed: "Check the sharing settings in Fusion",
+    };
+    const registrationLabels = {
+      registered_powered_off: "Registered and powered off",
+      registered_powered_on: "Registered and powered on",
+      registered_suspended: "Registered and suspended",
+      registered_paused: "Registered and paused",
+      vm_config_unavailable: "VM configuration unavailable",
+      vm_not_registered: "VM not registered",
+      ambiguous_vm_identity: "VM registration ambiguous",
+      access_refused: "Fusion inventory access refused",
+      tls_unverified: "Fusion inventory certificate unverified",
+      configuration_unavailable: "Check the private inventory configuration",
+    };
+    const powerLabels = {
+      off: "Powered off",
+      on: "Powered on",
+      paused: "Paused",
+      suspended: "Suspended",
+      unavailable: "Fusion power state unavailable",
+    };
+    const toolsLabels = {
+      running: "VMware Tools running",
+      not_running: "VMware Tools not running",
+      unavailable: "VMware Tools state unavailable",
+    };
+    render(["Alpha", "Beta"].map(name => {
+      const workspace = name.toLowerCase();
+      const state = status.workspaces?.[workspace];
+      const review = status.configuration_review?.[workspace];
+      const network = review && Object.hasOwn(networkLabels, review.network) ? networkLabels[review.network] : null;
+      const sharing = review && Object.hasOwn(shareLabels, review.shared_folders) ? shareLabels[review.shared_folders] : null;
+      const registration = status.fusion_registration_at_startup?.[workspace];
+      const power = powerCheck?.[workspace];
+      const tools = status.fusion_vmcli_tools?.[workspace];
+      const toolsStatus = Object.hasOwn(toolsLabels, tools) ? toolsLabels[tools] : null;
+      const registered = registration === undefined || registration === "unconfigured" ? null
+        : (Object.hasOwn(registrationLabels, registration) ? registrationLabels[registration] : "Fusion registration unavailable");
+      const reported = Object.hasOwn(powerLabels, power) ? powerLabels[power] : registered;
+      const lifecycle = Object.hasOwn(labels, state) ? labels[state] : "Staging status unavailable";
+      const observed = status.fusion_vmcli_power_after_refresh ? "Last manual power check: " : "At viewer startup: ";
+      const observation = reported ? observed + [reported, toolsStatus].filter(Boolean).join(". ") : null;
+      return { name, lifecycle: [lifecycle, observation].filter(Boolean).join(". "),
+        mode: ["Read-only staging", network, sharing].filter(Boolean).join(". "),
+        receipt: "No guest execution receipt", readOnly: true };
+    }), showPowerRefresh
+      ? "Fusion staging check. Guest boot and saved state are unverified. Power controls are unavailable."
+      : "Fusion staging check. Guest runtime has not been queried. Power controls are unavailable.");
+    return;
+  }
+  if (status?.source === "guest_status") {
+    const names = workspace === null ? ["Alpha", "Beta"] : [workspace === "alpha" ? "Alpha" : "Beta"];
+    const labels = {
+      verified: "TLS and assigned guest identity confirmed",
+      tls_material_unavailable: "Local guest TLS files unavailable",
+      unavailable: "Private guest status unavailable",
+      denied: "Guest denied the status request",
+      unconfigured: "Guest endpoint has not been assigned",
+    };
+    const pairingLabels = {
+      matched: "Saved chat and guest route match. Live Codex caller unverified.",
+      missing_or_mismatched: "Saved pairing missing, revoked, or mismatched",
+      guest_unverified: "Waiting for assigned guest verification",
+      registry_unavailable: "Saved pairing database unavailable",
+      unconfigured: "No guest route to pair",
+    };
+    const apiLabels = {
+      saved: "API checked. Exact saved result verified.",
+      gui_only: "API declined the write. Blank result verified.",
+      blocked: "API outcome unconfirmed. Guest input is unavailable.",
+      gui_saved: "Guest input finished. Exact saved result verified.",
+      gui_unconfirmed: "Guest input attempted. Saved result unconfirmed.",
+    };
+    render(names.map(name => {
+      const slot = name.toLowerCase();
+      const state = status.workspaces?.[slot];
+      const preview = status.previews?.[slot];
+      const check = status.fixture_status?.[slot];
+      const pairing = state === "unconfigured" ? "unconfigured" : Object.hasOwn(status.saved_pairings ?? {}, slot)
+        ? (state === "verified" ? status.saved_pairings[slot] : "guest_unverified") : null;
+      const readUntil = status.recent_provider_reads?.[slot]?.expires_at_ms;
+      const providerReadUntil = pairing === "matched" && Number.isSafeInteger(readUntil) && readUntil > Date.now()
+        ? readUntil : null;
+      const api = status.recent_api_attempts?.[slot];
+      const holds = api?.state === "gui_saved" && api.guest_input_holds;
+      const hasHolds = ["pointer", "keyboard"].every(kind =>
+        Number.isSafeInteger(holds?.[kind]) && holds[kind] > 0 && holds[kind] <= 128);
+      const receivedEvidence = !hasHolds ? "" : api.guest_browser_clock_sampled === true
+        ? " Guest pointer and key records and clock samples collected."
+        : " Guest pointer and key records collected.";
+      const apiAttempt = pairing === "matched" && Object.hasOwn(apiLabels, api?.state)
+        && Number.isSafeInteger(api.expires_at_ms) && api.expires_at_ms > Date.now()
+        ? {label:apiLabels[api.state] + receivedEvidence,
+          expires_at_ms:api.expires_at_ms} : null;
+      const receipt = state === "verified" && check?.readback_verified === true
+        ? "Exact owned fixture API readback confirmed" : "No guest execution receipt";
+      return { name, lifecycle: Object.hasOwn(labels, state) ? labels[state] : "Guest status unavailable",
+        mode: "Read-only guest status", receipt, readOnly: true,
+        pairing: Object.hasOwn(pairingLabels, pairing) ? pairingLabels[pairing] : "Unverified",
+        providerReadUntil, apiAttempt,
+        frame: state === "verified" && preview?.provenance === "owned_fixture_preview"
+          && Number.isSafeInteger(preview.expires_at_ms) && preview.expires_at_ms > Date.now() ? preview : null };
+    }), "Private guest status check. Launch and guest input are unavailable.", workspace);
+    return;
+  }
+  if (status?.source === "offline_fixture") {
+    render(fixtures.map(row => ({
+      ...row, actionWorkspace: status.fixture_actions_enabled === true ? row.name.toLowerCase() : null,
+    })), "Offline fixture. Example pairings and receipts. No live display or Codex connection.");
+    return;
+  }
+  status ??= {};
+  const rows = status.workspaces;
+  const age = Date.now() - status.observed_at_ms;
+  const validPair = Number.isSafeInteger(status.observed_at_ms) && age >= 0 && age <= 5000 && status.source === "live_fusion_inventory" && Array.isArray(rows)
+    && rows.length === 2 && rows[0]?.workspace === "alpha" && rows[1]?.workspace === "beta"
+    && rows.every(row => row.fusion_guest_running === true
+      && typeof row.inventory_id === "string" && /^[a-f0-9]{64}$/.test(row.inventory_id)
+      && row.inventory_id === status.assignments?.[row.workspace])
+    && rows[0].inventory_id !== rows[1].inventory_id;
+  const blocker = typeof status.blocker === "string" ? status.blocker : "Inventory unavailable.";
+  const fixtureEvidence = validPair && status.capability_source === "offline_fixture";
+  const label = (index, kind) => {
+    const state = fixtureEvidence ? rows[index].capabilities?.[kind] : undefined;
+    if (state === "fixture_verified") return "Verified in fixture only";
+    if (state === "rejected") return "Fixture evidence rejected";
+    return "Unverified";
+  };
+  const frameFor = index => {
+    if (!fixtureEvidence) return null;
+    const lane = rows[index];
+    const frame = lane.frame;
+    if (lane.capabilities?.display !== "fixture_verified" || lane.capabilities?.binding !== "fixture_verified"
+        || frame?.provenance !== "offline_fixture"
+        || frame.workspace !== lane.workspace || frame.inventory_id !== lane.inventory_id
+        || !Number.isSafeInteger(frame.observed_at_ms) || frame.observed_at_ms > Date.now()
+        || Date.now() - frame.observed_at_ms >= 5000
+        || typeof frame.png_base64 !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(frame.png_base64)) {
+      return null;
+    }
+    return frame;
+  };
+  const mode = !validPair ? "Inventory unverified"
+    : fixtureEvidence ? "Fixture inventory: guest running" : "Inventory: guest running";
+  const provenance = fixtureEvidence ? "Offline capability fixture." : "Live inventory only.";
+  render(["Alpha", "Beta"].map((name, index) => ({
+    name, frame: frameFor(index), display: label(index, "display"), pairing: label(index, "binding"),
+    cursor: label(index, "cursor"), mode, receipt: "No live receipt",
+    lifecycle: fixtureEvidence && rows[index].capabilities?.lifecycle === "fixture_verified"
+      && rows[index].capabilities?.binding === "fixture_verified"
+      ? "Running and paired in fixture. Launch / resume unavailable."
+      : "Blocked: current guest and pairing readback required.",
+    blocker: fixtureEvidence
+      ? "Fixture readback only. Live launch / resume requires an approved guest and Codex binding."
+      : blocker,
+  })), provenance + " Guest input and Codex pairings are unverified. " + blocker);
+}
+function renderControllerActivity(activity) {
+  const panel = document.getElementById("controller-activity");
+  const age = Date.now() - activity?.observed_at_ms;
+  let message = "";
+  if (activity?.source === "controller_input_requests" && Number.isSafeInteger(activity.observed_at_ms)
+      && age >= 0 && age < 2000 && Array.isArray(activity.in_flight)) {
+    if (activity.provider_state === "disconnected") {
+      message = "Codex provider disconnected. Reopen the paired view with its authorized provider.";
+    } else if (activity.provider_state === "protocol_error") {
+      message = "Codex provider stopped after a protocol error. Check the authorized provider before reopening.";
+    } else if (activity.provider_state === "connected") {
+      const names = {alpha:"Alpha", beta:"Beta"};
+      const lanes = [...new Set(activity.in_flight)];
+      if (lanes.length && lanes.every(lane => Object.hasOwn(names, lane))) {
+        message = "Controller coordinate requests in flight for " + lanes.map(lane => names[lane]).join(" and ") + ".";
+      } else if (!lanes.length && Number.isSafeInteger(activity.verified_overlap_us) && activity.verified_overlap_us > 0) {
+        message = "Verified controller request overlap " + (activity.verified_overlap_us / 1000).toFixed(3) + " ms.";
+      } else if (!lanes.length && Array.isArray(activity.loaded_workspaces)
+          && activity.loaded_workspaces.every(lane => Object.hasOwn(names, lane))) {
+        const loaded = [...new Set(activity.loaded_workspaces)];
+        message = loaded.length
+          ? "Loaded Codex chat routes for " + loaded.map(lane => names[lane]).join(" and ") + "."
+          : "Codex provider connected. Load the assigned chats before opening the paired view.";
+      }
+    }
+  }
+  if (panel.textContent !== message) panel.textContent = message;
+  panel.hidden = !message;
+}
+async function pollControllerActivity() {
+  try {
+    const response = await fetch("/controller-activity", {cache:"no-store", signal:AbortSignal.timeout(1000)});
+    if (response.status === 404) {
+      renderControllerActivity(null);
+      return;
+    }
+    renderControllerActivity(response.ok ? await response.json() : null);
+  } catch {
+    renderControllerActivity(null);
+  }
+  setTimeout(pollControllerActivity, 500);
+}
+let refreshing = false;
+async function refresh(checkPower = false) {
+  if (refreshing) {
+    if (!checkPower) setTimeout(refresh, 5000);
+    return;
+  }
+  refreshing = true;
+  if (refreshPower) refreshPower.disabled = true;
+  try {
+    const path = checkPower ? "/status?refresh-fusion-power=1" : "/status";
+    const response = await fetch(path, {cache:"no-store", signal:AbortSignal.timeout(checkPower ? 15000 : 5000)});
+    if (!response.ok) throw new Error("Inventory request failed");
+    renderStatus(await response.json());
+  } catch {
+    renderStatus({blocker:checkPower ? "Fusion status check unavailable." : "Guest inventory unavailable."});
+  } finally {
+    refreshing = false;
+    if (refreshPower) refreshPower.disabled = false;
+  }
+  if (!checkPower) setTimeout(refresh, 5000);
+}
+refreshPower?.addEventListener("click", () => refresh(true));
+if (location.protocol === "file:") renderStatus({source:"offline_fixture"});
+else {
+  if (!document.getElementById("browser-workflows")) refresh();
+  pollControllerActivity();
+}
+</script>
+</html>
