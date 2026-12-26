@@ -1,5 +1,7 @@
 # Chromium workspace MCP pilot
 
+[Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md) · [Source history](https://github.com/fruscai/browser-session-pilot-public/commits/main/)
+
 This prototype gives each MCP client a separate headless Chrome workspace. [Run the smoke test](#run-the-smoke-test) with synthetic data before trying a desktop integration. The test covers browser isolation only.
 
 This pilot gives a Codex MCP client a dedicated local headless Chrome process. It exposes four tools for a synthetic form: open, fill, submit, and read. The form and result are served inside Playwright at a fixed loopback URL. No HTTP port is opened. The tools accept no destination URL, browser selector, shell command, or credentials.
@@ -322,12 +324,16 @@ option. The publisher writes a fresh private snapshot about every two seconds.
 Use `--once` for a single capture. A failed capture leaves the last complete
 snapshot to expire under the existing preview deadline.
 
-## Contributing
+## Choosing an isolation check
 
-Keep form inputs synthetic. When changing workspace isolation in `browser-mcp.mjs`, check that a value submitted in one workspace never appears in the other. Report the failing assertion without attaching profiles, cookies or screenshots.
+[mcp-smoke.mjs](mcp-smoke.mjs) drives two clients through [browser-mcp.mjs](browser-mcp.mjs). [shared-job.mjs](shared-job.mjs) exercises shared job state. [pointer-isolation-self-test.py](pointer-isolation-self-test.py) compares synthetic input traces independently of Chrome.
 
-From the repository root, run the following check in a POSIX shell.
+With Python 3, run `python3 -B pointer-isolation-self-test.py`. The serialized trace reports −3 ms and the independent trace reports 8 ms of conservative overlap. With Node.js 26 and Chrome, use the smoke test below for actual browser isolation.
 
-```sh
-npm ci --ignore-scripts && node mcp-smoke.mjs
-```
+**Troubleshooting.** If Node cannot import its SQLite module, check `node --version` in the same shell. If the browser fails to launch, check the Chrome installation. A passing trace test alone says nothing about the installed browser or physical pointer.
+
+## Source status
+
+**December 26, 2026.** The two-client browser test and both offline checks passed. Native desktop input, live guest pairing and cross-machine recovery remain separate checks.
+
+No GitHub release was published as of this check. Use the source history above to identify the revision you tested.
