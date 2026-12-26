@@ -1,5 +1,7 @@
 # Chromium workspace MCP pilot
 
+> **Public source snapshot:** Start with [Run the smoke test](#run-the-smoke-test). Node.js with built-in SQLite support and an installed Google Chrome are required by that workflow. The package files, `mcp-smoke.mjs`, `pilot.mjs`, and `browser-mcp.mjs` are included. The historical `evidence/` directory and its logs, screenshots, and fixture inputs are not included in this public repository; links and commands that refer to those historical artifacts are not runnable from a fresh checkout. They describe prior development only. This is a prototype, not a supported packaged desktop release. Do not infer live application acceptance from the synthetic smoke test. The public snapshot's quickstart has not been independently rerun in this review.
+
 This repository is the prototype for a desktop workspace app that gives coding agents separate graphical sessions and puts their status in one place. The current code covers synthetic browser and Linux desktop workflows.
 
 This pilot gives a Codex MCP client a dedicated local headless Chrome process. It exposes four tools for a synthetic form: open, fill, submit, and read. The form and result are served inside Playwright at a fixed loopback URL. No HTTP port is opened. The tools accept no destination URL, browser selector, shell command, or credentials.
