@@ -1,8 +1,6 @@
 # Chromium workspace MCP pilot
 
-> **Public source snapshot:** Start with [Run the smoke test](#run-the-smoke-test). Node.js with built-in SQLite support and an installed Google Chrome are required by that workflow. The package files, `mcp-smoke.mjs`, `pilot.mjs`, and `browser-mcp.mjs` are included. The historical `evidence/` directory and its logs, screenshots, and fixture inputs are not included in this public repository; links and commands that refer to those historical artifacts are not runnable from a fresh checkout. They describe prior development only. This is a prototype, not a supported packaged desktop release. Do not infer live application acceptance from the synthetic smoke test. The public snapshot's quickstart has not been independently rerun in this review.
-
-This repository is the prototype for a desktop workspace app that gives coding agents separate graphical sessions and puts their status in one place. The current code covers synthetic browser and Linux desktop workflows.
+This prototype gives each MCP client a separate headless Chrome workspace. [Run the smoke test](#run-the-smoke-test) with synthetic data before trying a desktop integration. The test covers browser isolation only.
 
 This pilot gives a Codex MCP client a dedicated local headless Chrome process. It exposes four tools for a synthetic form: open, fill, submit, and read. The form and result are served inside Playwright at a fixed loopback URL. No HTTP port is opened. The tools accept no destination URL, browser selector, shell command, or credentials.
 
@@ -14,16 +12,6 @@ Each MCP server process owns one disposable Chrome workspace. The launcher assig
 - **What the pilot verifies:** isolated synthetic browser state and graphical input routed through a custom MCP bridge. The project does not yet prove that existing Desktop chats can drive those workspaces concurrently while a person uses the host.
 - **Start here:** run the relevant smoke test below, inspect its exact readback, and use the native acceptance instructions only when the needed targets are available. Do not use personal accounts or live websites to validate fixtures.
 - **Review and handoff:** keep the brief and routing notes separate from the raw work log. Commit only reviewed code, documentation, and sanitized test fixtures. Record what actually passed and which approval or capability is missing before handing off.
-
-### Three workflows and thread binding
-
-The current fixture proof runs three worker processes and verifies mode switches, restart recovery, and state isolation. The GUI actions in this test are mocked. Separately, a synthetic thread identity reuses the same read-only screenshot route across a reopen; this tests the registry and MCP transport, not a connection to an actual Desktop chat.
-
-```sh
-python3 evidence/three-lane-routing-2026-11-27/lane_fixture.py
-# The next command requires the Node dependencies described below.
-python3 evidence/thread-binding-2026-11-27/route.py "$PWD/desktop-screenshot-probe.mjs"
-```
 
 ## Run the smoke test
 
@@ -49,13 +37,6 @@ codex exec --ephemeral --skip-git-repo-check --approve-for-me --json \
 ```
 
 Use Codex's supported approval flow. The example opts in to the built-in approval reviewer for this run. If your environment lacks that mode, use an approval-capable Codex client. A second isolated session uses separate server arguments. The CLI test and this configuration do not attach Codex's native browser or register a server globally. See [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
-
-## Verified on November 25, 2026
-
-- Two independent MCP SDK clients each submitted and read back their own marker. The second workspace was empty after the first had been filled. A request that tried to specify another workspace was rejected.
-- Two disposable Codex CLI sessions discovered the MCP tools. The first attempts stopped at the tool approval requirement. With the built-in approval reviewer, Codex JSON events showed completed open, fill, submit, and read calls. Alpha returned `codex alpha marker`. Beta reported an empty opening field and later returned `codex beta marker`.
-- The final SDK smoke test also passed with Chrome's own Chromium sandbox explicitly enabled. The CLI calls were recorded before that launch option was added.
-- Existing desktop chat binding, Dot monitoring, and persistent profiles are still unverified. The CLI runs establish the MCP integration. The earlier barrier test establishes browser-level overlap.
 
 ## Shared data and Dot
 
@@ -111,55 +92,9 @@ The smoke command emits timestamped JSON Lines. Use `--observe-seconds 20` to ke
 
 The November 25 observer run recorded 425.04 ms of typing overlap and a 20.00-second observation window. Both displays returned correct input and rejected the other display's cookie. The feed was read while the displays remained live, then the pilot VM shut down. The current session exposed no Dot observer endpoint, so Dot's receipt was not verified. [Sanitized run evidence](gui-status.jsonl)
 
-### Graphical MCP experiment through Codex CLI
+### Independent input checks
 
-The fixture-only `gui-mcp.mjs` server owns one authenticated Linux X11 display. It returns PNG screenshots from the guest framebuffer, with a cross marking that display's pointer location. Coordinate click, scroll, and drag, short text, and the fixture's save shortcut go through the guest X11 driver. The server exposes no shell or destination selector. Each fixture has its own saved-state verifier and timestamped mouse-event trace. The experiment uses two basic native X11 windows and skips the window manager for deterministic fixture startup.
-
-With the dedicated guest started by `desktop-vm.sh start`, set `LIMACTL` and `LIMA_HOME` as above and run `python3 gui-codex-smoke.py NEW_EVIDENCE_DIRECTORY` from the project folder. This starts two disposable Codex CLI sessions with per-invocation MCP configuration and Codex's approval reviewer. An optional `GUI_HOST_OBSERVER` points to the compiled macOS test fixture driver for read-only pointer and foreground-app sampling. It captures no host screenshot or identity in the summary.
-
-The Codex prompts assign outcomes. The model chooses coordinates from screenshots. The harness intentionally gates the first pointer actions until both workers are ready to send them. That tests parallel routing under a controlled overlap. Recordings from this test cannot establish natural workload throughput or native Codex Computer Use. Existing desktop chats and Dot are outside the test. Codex documents project-level MCP configuration for trusted projects and App Server tool calls against a thread's configured server. No supported path was found here to assign two guest displays to the current desktop-owned chats without changing their launch context or configuring their existing owner. Cloud Desktop with Computer Use would require eligible, distinct targets. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [Codex App Server](https://learn.chatgpt.com/docs/app-server) · [Codex Cloud Desktop](https://learn.chatgpt.com/docs/browser#use-the-cloud-browser-or-computer)
-
-The November 25 paired test passed. On `:90`, Codex scrolled to Cedar, clicked it, entered `mint`, and saved. On `:91`, Codex dragged Finch into Done and saved. The guest applications recorded 90.59 ms of overlapping button-down intervals for the initial scroll and drag. The readbacks were `cedar=mint` and `finch=done`, and each app recorded only its own pointer events. The Mac foreground app was unchanged in 172 samples. The Mac pointer coordinates changed during the run, so stationary host pointer behavior was not verified. The bridge dispatches all input through guest-only `xdotool`; the Mac observer only reads state.
-
-Early attempts exposed a display allocation race, a failing Xvfb readiness pipe, and blank fixture images when the window manager handled mapping. Startup now serializes display allocation, polls with the display's own authentication, and runs this test's two single-window fixtures directly on their X servers.
-
-[Test summary](evidence/codex-gui/summary.json) · [Records trace](evidence/codex-gui/records.jsonl) · [Board trace](evidence/codex-gui/board.jsonl) · [Records screenshot](evidence/codex-gui/records.png) · [Board screenshot](evidence/codex-gui/board.png)
-
-#### Parallel fictional profile and directory test
-
-The `--social` suite uses two owned HTTP fixtures bound to guest loopback and two separate sandboxed Chromium processes, profiles, and X11 displays. Each Codex CLI invocation sees only screenshots of its assigned display and sends coordinate input through its MCP server. The fixture servers independently verify saved state and record mouse events. No real site, profile or account participates.
-
-Reproduce with the Ubuntu guest's sandboxed Chromium Snap available at `/snap/bin/chromium`. Start the pilot VM, set `LIMACTL` and `LIMA_HOME` as above, and run `python3 gui-codex-smoke.py NEW_EVIDENCE_DIRECTORY --social`. The dependency was installed inside the pilot guest only. The browser uses disposable profile and X authority files. The test runner and workers do not mount the Mac filesystem or inject Mac input.
-
-On November 25, the profile worker saved and reopened the fictional Inventory Steward entry and verified the exact sentence `Mapped crystal inventory for the Moon Archive.` The directory worker found the Lantern Cartographer and Cloud Archivist by role, followed exactly those people, refreshed with Ctrl+R, and verified that the decoy remained unchanged. The initial pointer actions were deliberately synchronized. The browser fixtures received both workers' button-down events before either button-up, with **83.12 ms** of overlap. Each readback and event trace came from its assigned display. Host pointer and foreground app changed in the 147 samples collected, so observing them stay stationary was not verified.
-
-This is **Codex CLI using custom graphical MCP**. Desktop custom MCP, native Codex Computer Use, and live Dot supervision were not tested by this run. The fixture states, screenshots, and traces contain synthetic data only.
-
-[Test summary](evidence/codex-social/summary.json) · [Profile trace](evidence/codex-social/profile.jsonl) · [Directory trace](evidence/codex-social/follows.jsonl) · [Reopened profile](evidence/codex-social/profile.png) · [Reloaded directory](evidence/codex-social/follows.png)
-
-#### Concurrent typing isolation
-
-On November 26, two disposable Codex CLI invocations each edited a different description in separate loopback Chromium fixtures and separate guest displays. From the provisioned pilot, run `python3 gui-codex-smoke.py NEW_EVIDENCE_DIRECTORY --typing-pair` with the same `LIMACTL` and `LIMA_HOME` settings as above. The test deliberately synchronizes both the first coordinate click and the first typing call. It checks every browser-reported intermediate field value against the exact sequence of prefixes of its assigned sentence, then checks the saved-and-reopened readback. All 42 and 46 values matched, respectively. Browser input intervals overlapped by **271.38 ms**, and the first button intervals by **78.99 ms**. The guest paths used existing packages and sent no input to the Mac.
-
-This verifies Codex CLI using custom graphical MCP. For the native two-desktop test, the remaining prerequisite is **two independently addressable, already authorized Codex Computer Use targets**, such as two eligible Cloud tasks that each actually expose a distinct Desktop and have Computer Use enabled. No such pair was provisioned for this run.
-
-[Summary](evidence/codex-typing/summary.json) · [Display A trace](evidence/codex-typing/profile-typing-a.jsonl) · [Display B trace](evidence/codex-typing/profile-typing-b.jsonl)
-
-#### Native two-target acceptance procedure
-
-**Active handoff, November 26, 2026.** Demonstrate two simultaneous, independently controllable **native Codex Computer Use Chromium sessions** on owned fixtures. Verify isolation, overlapping input, and exact goal readback without the shared Mac cursor. Keep this goal open until the native evidence passes. Scope is independent background work in the existing chat. Leave WoW and LinkedIn alone. No new chats, installs or downloads, heavy inference or training, private datasets, real accounts, paid provisioning, or controls bypass.
-
-**Verified evidence.** The custom CLI/MCP dual-typing run and the offline native evidence checker passed. The native test and Dot supervision are still unverified. The current read-only check exposed the shared Mac native surface and the `iab` and `mcpapps` browser providers. Cloud returned two records for the same saved Default configuration, and no live Cloud desktop inventory was exposed to this chat. The shared Mac fails the isolation and fixture authorization requirements.
-
-**Blocker and next action.** Two distinct, already attached native desktop targets must show Computer Use capability, independence from the Mac, and authorization for the owned fixtures. When the provider exposes an eligible target, verify its attachment and capability before starting a fixture. Run the paired test only once both targets qualify. The preflight reads a normalized inventory and makes no provider requests or UI changes:
-
-```sh
-python3 native-preflight.py < evidence/native-preflight/2026-11-26-input.json
-```
-
-[Observed inventory](evidence/native-preflight/2026-11-26-input.json) · [Preflight result](evidence/native-preflight/2026-11-26-result.json). The checker also passed offline cases for duplicate live targets, two ready targets, and conflicting authorization. Availability outside this chat remains unknown.
-
-For the Cloud route, confirm that both existing tasks expose **Desktop** with **Computer Use** enabled, then record their distinct target IDs. [Codex Cloud Desktop controls](https://learn.chatgpt.com/docs/browser#use-the-cloud-browser-or-computer)
+The browser smoke test does not prove that two native desktop sessions have independent pointer and keyboard input. Use two authorized disposable targets for this separate check.
 
 On each authorized target, use its shell only to start the owned fixture. Give the first target slot `a` and the second slot `b`. Use the installed browser and native Computer Use for all navigation, clicks, and input.
 
@@ -173,51 +108,6 @@ fixture_pid=$!
 Once `$evidence_dir/proof.port` exists, pass its `http://127.0.0.1:PORT/` URL to native Computer Use. Start both native tasks together. On both targets, open Experience, replace the whole description, save, and reopen. Slot A enters `Amber records remain in the quiet archive.` Slot B enters `Indigo lanterns illuminate the winter gallery.` Keep target identifiers, native tool-call receipts, the screenshot, `proof`, and `proof.inputs` for each slot. After collecting evidence, stop only its fixture with `kill "$fixture_pid"`.
 
 Fixture logs verify independent exact text. Run `python3 native-evidence.py SLOT_A_EVIDENCE SLOT_B_EVIDENCE` for offline verification. For cross-machine overlap, provide `--clock-error-ms` only when an independent clock check bounds each target's UTC error during the test. The verifier reports a conservative overlap for browser input receipt times after subtracting the two error allowances. Without that bound, the actual overlap remains unverified even if the two wall-clock intervals intersect. A bulk paste will not pass the keystroke-by-keystroke evidence check. Dot's observation requires a separate receipt from Dot.
-
-The verifier was exercised offline on positive, missing-clock-bound, and foreign-input examples. The actual native Desktop procedure is prepared and has not run.
-
-#### Native Goal continuation
-
-The native Goal is active in the existing Parallel Browser Sessions chat. Carry forward the last verified evidence, the first missing acceptance criterion, and the next supported action. A missing desktop attachment gates live execution. Continue independent preparation when it can remove a different dependency, and resume at the attachment checkpoint when the owning task becomes identifiable. The chat catalog exposed no verified mapping from Dot's online environment report to an owning task or an attached desktop. A chat host label alone cannot establish that mapping.
-
-For each target, preserve a receipt tying together the owning chat, provider desktop ID, confirmed native capability, fixture slot, and native tool calls. For the paired run, retain both click and keyboard receipts with timestamps. Record the timing source and uncertainty before comparing targets. The fixture verifier checks saved text, keyboard traces, and overlap between paired pointer-down and pointer-up receipts when both logs and an independent clock bound are available. The typing fixture writes a separate `proof.pointer` JSONL file with loopback receipt times on the same monotonic and UTC clocks as `proof.inputs`. Collect it from both targets and compare the recorded pointer intervals using the independently verified clock error bound. These timestamps identify fixture receipt, so retain native tool receipts for attribution. The existing dual-typing fixture is the first native acceptance checkpoint. The full Goal also requires a separate run or extension with different multistep Chromium tasks, overlapping input, exact readback for each, and no cross-input. Keep the Goal active until each criterion has evidence.
-
-For the distinct-workflow run, start `social-fixture.py native-directory PROOF_PATH` in slot A and `social-fixture.py native-jobs PROOF_PATH` in slot B. Start both native workers together. A types `Lantern` into the directory's role search, follows the Cartographer and the Cloud Archivist only, then reloads and verifies the Conductor remains unfollowed. B types `Atlas Curator` into the job board's role search, opens the matching application details, shortlists the posting, then repeats the role search and reopens the details and verifies the saved shortlist. Export each fixture's proof, input and pointer logs and the native receipts. Run `python3 native-evidence.py SLOT_A_EVIDENCE SLOT_B_EVIDENCE --distinct-workflows` to check exact saved state and typed prefixes for both workflows. If an independent clock error bound is available, pass `--clock-error-ms` and inspect the pointer and typing overlap results. The typing result measures the first-to-last receipt interval, including any time between the job board’s two searches. Review native receipts to confirm actual keyboard activity overlaps. The native Goal object retains its original objective and blocked status. The available Goal API supports reading and status updates, and exposes no in-place objective edit.
-
-#### Existing Codex Desktop chat configuration check
-
-On November 25, a read-only Codex App Server `config/read` check compared this chat's working directory with a disposable Git checkout containing a project-scoped MCP configuration. The disposable configuration included an inert command and limited its tool list to `screenshot`. Codex found the configuration layer but disabled it and explicitly required trust for that checkout. Ancestor trust entries existed, but they did not authorize that disposable repository. The existing chat's workspace had no project-scoped bridge and no effective `linux_gui` server. The probe ran in a separate App Server process and inspected configuration only. It neither contacted the existing chat's owner nor invoked a tool.
-
-The documented registration unit is a trusted project. A thread can call an MCP server already configured for it, and the App Server that owns the thread can reload that configuration. No supported per-chat registration or reload endpoint for this existing desktop-owned chat was available here. The smallest custom-MCP Desktop test would require an approved project-scoped registration in the existing chat's actual trusted project, a supported refresh through its owning desktop client, and confirmation in that chat's `/mcp` list before invoking the synthetic screenshot tool. Any required project trust change needs separate authorization. The resulting tool call would test a Desktop chat using custom MCP. Native Computer Use would still require a supported graphical target.
-
-The Cloud inventory returned the same runnable Default environment configuration twice. These entries are configuration records. They do not establish distinct running Cloud computers or Desktop capabilities. The separate native test requires two eligible Cloud tasks with independently addressable Desktop targets and Computer Use enabled, or two equivalent authorized native targets. No Cloud resources, chats, foreground input, trust changes, or global settings were used in this check. [Project MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [App Server reload and tool calls](https://learn.chatgpt.com/docs/app-server) · [Cloud environment capabilities](https://learn.chatgpt.com/docs/environments/cloud-environments)
-
-#### Managed Cloud follow-up, November 26, 2026
-
-Dot reported an existing managed environment online. The Codex provider inventory available to this chat returned two ready entries for the same saved Default configuration (`asenvcfg_base`). The live Computer Use inventory reported `mac` as the native host and listed the ChatGPT in-app browser and Codex MCP Apps, with zero inventory errors. The routing tools exposed no way to inspect or attach a running Cloud Desktop from this chat. Dot's reported environment could be available in its owning task. Its live desktop attachment and native input capability remain unverified here.
-
-**Gate: zero eligible native targets in this chat, two required.** The next check is in the owning eligible task: verify its live Desktop attachment and native Computer Use, then verify a second separately addressable, authorized target before starting the paired synthetic test. This follow-up used read-only discovery and issued no desktop input.
-
-#### Screenshot-only Desktop registration probe
-
-`desktop-screenshot-probe.mjs` returns one pinned, previously captured PNG of the owned fictional Profile page. It exports only `screenshot`, accepts no arguments, and reads one hard-coded file. It launches no guest, browser, or input driver and has no network or file-write operation. A local MCP SDK test listed exactly that tool, checked the SHA-256 of the returned image, rejected a caller-supplied path and a click request, and observed the subprocess close. This verifies the server and screenshot transport. It does not verify live capture or a Codex Desktop tool call.
-
-For an authorized Desktop test, the candidate block is:
-
-```toml
-[mcp_servers.pilot_screenshot]
-command = "/absolute/path/to/node"
-args = ["/absolute/path/to/desktop-screenshot-probe.mjs"]
-enabled_tools = ["screenshot"]
-```
-
-A copy with this Mac's resolved paths is staged at `browser-session-pilot/.desktop-runtime/desktop-screenshot-probe.toml` under this chat's working directory. It points to the dependency-ready staging copy. It is deliberately outside any active `.codex/config.toml`. The proposed activation location is this existing chat's `.codex/config.toml`, under its **AI Super User** working directory. The claim in a successful Desktop check would be recognition of the saved image and its heading after calling `pilot_screenshot.screenshot`.
-
-The current workspace and the private pilot checkout had no exact project trust entry and no active project MCP config at the time of the probe. Codex project trust can activate other project configuration, hooks, and policies. Approval is the user's decision for the exact project. Codex documents an explicit trust decision in supported onboarding or permission flows and documents persistent CLI trust separately. No Desktop trust prompt for this project was observed, and no trust grant was made. An independent project-scoped Codex CLI call was skipped because there was no existing exact grant to reuse. [Project configuration and trust](https://learn.chatgpt.com/docs/config-file/config-advanced#project-config-files-codexconfigtoml) · [Approval and trust](https://learn.chatgpt.com/docs/agent-approvals-security) · [CLI trust behavior](https://learn.chatgpt.com/docs/non-interactive-mode)
-
-OpenAI documents **Settings → MCP servers → Restart** in the Desktop server setup flow, and `/mcp` in the composer for inspecting connected servers. The setup flow's **Add server** button would use shared configuration, so it is outside this scoped test. The owning App Server also documents `config/mcpServer/reload`. This chat could not reach that owning endpoint, and there is no verified project-only Desktop refresh path here. Do not restart the Desktop app while other work uses it. Once a supported refresh is available, proceed only if `/mcp` in the existing chat lists `pilot_screenshot` with `screenshot` as its sole tool. [Desktop MCP setup](https://learn.chatgpt.com/docs/extend/mcp) · [App Server reload](https://learn.chatgpt.com/docs/app-server)
-
-Rollback after an authorized activation would remove only the `[mcp_servers.pilot_screenshot]` block, or the config file if that block created its only content. Use the same supported refresh and confirm the server has disappeared from `/mcp`. If the user separately granted project trust for the probe, restore only that specific trust decision to its prior state. No rollback was needed for this staging test.
 
 ### Braiin read-only fixture status
 
@@ -260,7 +150,6 @@ The standalone app would present one tab per workspace. A tab would show the wor
 3. Define an adapter contract for starting or attaching a run, reading events, assigning a workspace, and cancelling it. Validate one supported Codex integration before evaluating Claude and other runtimes. Numbat and ARTEX are candidates whose exact runtimes and supported integration surfaces still need to be identified.
 4. Evaluate a ChatGPT integration after the host app contract is stable. Keep that integration optional so the desktop workspaces can also be used from other clients.
 
-Development starts on the `work` branch. Commit and push each verified milestone with its evidence and any remaining limitations. Keep local VM state, dependencies, and private workspace data outside Git.
 
 ## Read-only Fusion staging
 
@@ -446,3 +335,13 @@ Supply the same absolute PNG path to the guest status service's `--frame`
 option. The publisher writes a fresh private snapshot about every two seconds.
 Use `--once` for a single capture. A failed capture leaves the last complete
 snapshot to expire under the existing preview deadline.
+
+## Contributing
+
+Keep form inputs synthetic. When changing workspace isolation in `browser-mcp.mjs`, check that a value submitted in one workspace never appears in the other. Report the failing assertion without attaching profiles, cookies or screenshots.
+
+From the repository root, run the following check in a POSIX shell.
+
+```sh
+npm ci --ignore-scripts && node mcp-smoke.mjs
+```
