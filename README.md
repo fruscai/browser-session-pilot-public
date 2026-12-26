@@ -11,7 +11,6 @@ Each MCP server process owns one disposable Chrome workspace. The launcher assig
 - **What we are building:** one workspace per workflow, with a stable agent-thread binding. API, CLI, and GUI actions should use the same workspace identity. Codex is the first adapter.
 - **What the pilot verifies:** isolated synthetic browser state and graphical input routed through a custom MCP bridge. The project does not yet prove that existing Desktop chats can drive those workspaces concurrently while a person uses the host.
 - **Start here:** run the relevant smoke test below, inspect its exact readback, and use the native acceptance instructions only when the needed targets are available. Do not use personal accounts or live websites to validate fixtures.
-- **Review and handoff:** keep the brief and routing notes separate from the raw work log. Commit only reviewed code, documentation, and sanitized test fixtures. Record what actually passed and which approval or capability is missing before handing off.
 
 ## Run the smoke test
 
@@ -56,12 +55,6 @@ The acceptance test needs two independent graphical desktops with visible cursor
 
 `graphical-smoke.py` and `x11-fixture.m` implement a custom-driver test using two authenticated, local-only Xvfb displays and native X11 forms. The driver uses XTEST coordinates and real X11 key events. The capture composites each display's XFixes cursor image onto its framebuffer. The test records the overlap of both typing command intervals, checks exact key and submit readback per display, and writes two PNGs and a JSON summary. This would exercise graphical input isolation. It does not provision VMs, run a browser in either display, or attach native Codex Computer Use.
 
-On November 25, 2026, the fixture driver linked after matching the installed XQuartz libraries' x86_64 architecture. Xvfb then refused to start because `/tmp/.X11-unix` was missing and this build requires it to be owned by root. The narrowly scoped administrator attempt returned `sudo: a password is required` before making any changes. No display started and no screenshots, input events, or Mac foreground samples were collected. Once the standard XQuartz prerequisite is available, run `python3 graphical-smoke.py NEW_OUTPUT_DIRECTORY`.
-
-The Codex app lists a runnable Default Cloud environment configuration. That listing does not identify a running desktop, and this local chat has no provisioned Cloud desktop target. A separate supported graphical route is the Desktop pane of a Codex Cloud task with Computer Use enabled. Running two such tasks was outside this test's existing-chat scope. The native desktop tool also has no documented arbitrary Xvfb display target. Native Codex GUI concurrency and Dot monitoring remain unverified. [Codex Cloud desktop controls](https://learn.chatgpt.com/docs/browser)
-
-The follow-up verified that the XQuartz prerequisite is still absent. The environment has a DISPLAY value resolving to a socket, but that socket was not established as a test-owned target. It was left unopened. Xephyr is installed, but it needs an existing graphical parent. No test-owned parent, existing UTM guest in the checked directories, or local Linux container runtime was identified. The Cloud inventory again showed a saved runnable Default environment configuration. This chat has no provisioned Cloud desktop or Cloud desktop status tool. No display was opened, and no input or screenshots were collected.
-
 The minimum native Codex test requires two separately provisioned tasks with the Desktop pane and Computer Use enabled, or two already connected and authorized supported desktop targets. Verify they address distinct desktops before launching the same owned fixture in both. Run coordinate input concurrently, retain separate screenshots and readback, and verify host input remains independent. A successful X11 harness run would establish custom graphical input isolation only.
 
 ## Linux desktop launcher
@@ -84,13 +77,9 @@ sh desktop-vm.sh stop
 
 On November 25, 2026, the smoke test passed on Ubuntu 24.04 ARM64 using Lima's VZ driver. Two xterm fixtures on `:90` and `:91` received coordinate clicks and distinct keyboard markers. The driver typing intervals overlapped by 433.35 ms. Each display rejected the other display's X authority, and both readbacks matched. No Mac viewer was opened. This test used a custom X11 driver within one Linux VM. Native Codex Computer Use, shared job store integration for this launcher, and a viewer remain untested.
 
-### Native binding and observer status
-
-The current local Codex Desktop session exposes the Mac app target, the in-app browser, and MCP Apps. Its documented native selector accepts a local app or a window on an already connected Linux desktop. The selector has no VM, SSH, or X11 display address for registering two guest displays. The two Lima displays therefore remain custom-driver targets. A supported native test needs two already connected and authorized graphical desktops, or two provisioned Codex Cloud tasks confirmed to expose distinct Desktop targets with Computer Use enabled. Provisioning and moving existing chats were outside this check. [Codex Computer Use](https://learn.chatgpt.com/docs/computer-use) · [Cloud Desktop controls](https://learn.chatgpt.com/docs/browser#use-the-cloud-browser-or-computer)
+### Observing the Linux test
 
 The smoke command emits timestamped JSON Lines. Use `--observe-seconds 20` to keep the verified displays alive for a bounded observation window. The status includes workspace labels, ready/typing/verified transitions, the final overlap duration, and whether cross-display authentication was rejected. The output omits credentials, authority paths, typed values, screenshots, and app data.
-
-The November 25 observer run recorded 425.04 ms of typing overlap and a 20.00-second observation window. Both displays returned correct input and rejected the other display's cookie. The feed was read while the displays remained live, then the pilot VM shut down. The current session exposed no Dot observer endpoint, so Dot's receipt was not verified. [Sanitized run evidence](gui-status.jsonl)
 
 ### Independent input checks
 
@@ -109,17 +98,18 @@ Once `$evidence_dir/proof.port` exists, pass its `http://127.0.0.1:PORT/` URL to
 
 Fixture logs verify independent exact text. Run `python3 native-evidence.py SLOT_A_EVIDENCE SLOT_B_EVIDENCE` for offline verification. For cross-machine overlap, provide `--clock-error-ms` only when an independent clock check bounds each target's UTC error during the test. The verifier reports a conservative overlap for browser input receipt times after subtracting the two error allowances. Without that bound, the actual overlap remains unverified even if the two wall-clock intervals intersect. A bulk paste will not pass the keystroke-by-keystroke evidence check. Dot's observation requires a separate receipt from Dot.
 
-### Braiin read-only fixture status
+### Offline status and input checks
 
-Run `python3 braiin-workspace-status.py < gui-status.jsonl` to replay the owned custom Linux GUI fixture into a sanitized two-workspace snapshot. The snapshot carries per-workspace identity, job state and verification plus run-wide overlap and isolation evidence. Input owner is unknown in historical replay and appears as null. This interface provides no control. The fixture replay makes no claim about native Codex, live Dot observation, or Braiin GUI attachment.
+Run these from the repository root with Python 3. No saved session, browser profile or running VM is needed.
 
-### Five-minute component self-test
+```sh
+python3 -B braiin-status-self-test.py
+python3 -B pointer-isolation-self-test.py
+```
 
-1. From the pilot root run `python3 braiin-status-self-test.py`. Expected and verified offline: `PASS: 9 replay checkpoints, no early run evidence, ownership unknown throughout`. At every checkpoint, the adapter names both workspaces separately and exposes no input owner or native capability. The replay is historical even when its final evidence is present.
-2. Run `python3 braiin-workspace-status.py < gui-status.jsonl` to inspect the final read-only output. Expect two verified fixture rows and a reported 425.04 ms overlap from the saved custom Linux GUI run.
-3. If the pinned Node dependencies are already installed and Chromium is available, run `node mcp-smoke.mjs` for the synthetic two-browser component. Expect independent form values and cookies, blocked foreign routing, two overlapping loopback requests and worker cleanup. This is the existing headless MCP fixture. Its live run was not repeated during this prep pass.
+The first check steps through nine synthetic checkpoints. It verifies that incomplete runs do not report final results and that the input owner stays unknown. The second compares a serialized pointer trace with an overlapping trace. Neither check establishes live control of two desktops.
 
-The native paired test still requires two separate authorized native desktop attachments. The Braiin GUI and live Dot intake require their own verification.
+If you recorded your own Linux fixture events, run `python3 braiin-workspace-status.py < gui-status.jsonl` to inspect the read-only summary. The file is local output. The tests above generate their own data.
 
 ### Session loss checkpoint
 
@@ -128,8 +118,6 @@ Use the existing stdio SDK client pattern in `mcp-smoke.mjs` with the existing `
 Full fixture recovery would fill both forms before closing Alpha, then require an empty replacement form and exact separate `new alpha` and `retained beta` submitted results. That attempt stopped at the existing headless Chrome launch with SIGABRT inside the managed shell. Separate live browser state and cookie persistence across this recovery remain unverified. Resume at the first `open_fixture` in an existing approved shell that can launch the sandboxed headless browser. Native desktop input remains a separate capability gate.
 
 ### Offscreen runner preflight
-
-Preparation verified that Node resolves `playwright-core` and the MCP SDK in the existing dependency-ready staging checkout, the installed Google Chrome executable is present, and `sh -n desktop-vm.sh` passes. The staging checkout has a Lima executable, and a prior pilot state directory still has `desktop-pilot/lima.yaml`. Those are file checks. Guest runtime state and installed guest browser availability were not verified. The host also resolves Xvfb, which does not establish a provider-supported native Computer Use target.
 
 For the session-loss checkpoint, use the dependency-ready checkout with the checked-in `browser-mcp.mjs` and its existing `headless: true` and `chromiumSandbox: true` settings. In an approved execution context, connect one stdio client, list tools, then call `open_fixture` followed by `read_fixture`. Expected: successful open with the assigned workspace and an empty form value. Record the failing stage, tool error and process exit if the browser cannot open. Stop on the prior managed shell's `SIGABRT` and keep the sandbox settings intact. On a successful preflight, proceed with the session-loss checkpoint above.
 
@@ -149,7 +137,6 @@ The standalone app would present one tab per workspace. A tab would show the wor
 2. Build a small GUI over the verified controls. Start with two workspaces, a read-only status feed, and a clear indication of which workspace owns input.
 3. Define an adapter contract for starting or attaching a run, reading events, assigning a workspace, and cancelling it. Validate one supported Codex integration before evaluating Claude and other runtimes. Numbat and ARTEX are candidates whose exact runtimes and supported integration surfaces still need to be identified.
 4. Evaluate a ChatGPT integration after the host app contract is stable. Keep that integration optional so the desktop workspaces can also be used from other clients.
-
 
 ## Read-only Fusion staging
 
@@ -319,7 +306,6 @@ shows a preview, and clears expired or unavailable previews per lane. The
 five-second lifetime covers snapshot age and the request duration. Use only
 owned fixture previews in the local dashboard. Input and Codex pairings
 remain separately controlled.
-
 
 To refresh the PNG from an already authorized Linux fixture display, keep
 `fusion-guest-preview.py` next to `gui-guest.py` and `linux-desktops.py` inside
